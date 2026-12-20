@@ -2575,7 +2575,17 @@ function VrsSection({
   error: string;
   onRefresh: () => void;
 }) {
+  const [steporaIdSearch, setSteporaIdSearch] = useState('');
+  const normalizedSearch = steporaIdSearch.trim().toLowerCase();
   const totalRewards = rewardHistory.reduce((total, reward) => total + reward.amount, 0);
+  const matchingActiveVrs = activeVrs.filter((stake) =>
+    stake.steporaId.toLowerCase().includes(normalizedSearch),
+  );
+  const matchingRewardHistory = rewardHistory.filter((reward) =>
+    reward.steporaId.toLowerCase().includes(normalizedSearch),
+  );
+  const visibleActiveVrs = normalizedSearch ? matchingActiveVrs : matchingActiveVrs.slice(0, 5);
+  const visibleRewardHistory = normalizedSearch ? matchingRewardHistory : matchingRewardHistory.slice(0, 5);
 
   return (
     <div className="space-y-5">
@@ -2587,15 +2597,28 @@ function VrsSection({
               {activeVrs.length} active stake{activeVrs.length === 1 ? '' : 's'} · {rewardHistory.length} rewards · {currency.format(totalRewards)} issued
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={isLoading}
-            className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#10234a] px-3 py-2 text-xs font-semibold text-white hover:border-cyan-300 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2 focus-within:border-cyan-300">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#8f9fba]" />
+              <input
+                type="search"
+                value={steporaIdSearch}
+                onChange={(event) => setSteporaIdSearch(event.target.value)}
+                placeholder="Search Stepora ID"
+                aria-label="Search VRS by Stepora ID"
+                className="w-40 bg-transparent text-xs text-white outline-none placeholder:text-[#64748b]"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isLoading}
+              className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#10234a] px-3 py-2 text-xs font-semibold text-white hover:border-cyan-300 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
         </div>
         {error && <p role="alert" className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-3 text-xs text-rose-200">{error}</p>}
       </section>
@@ -2603,7 +2626,9 @@ function VrsSection({
       <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
         <div className="border-b border-[#1e3a78] px-4 py-4 sm:px-5">
           <h2 className="text-sm font-bold text-white">Active VRS</h2>
-          <p className="mt-1 text-[11px] text-[#8f9fba]">Users currently earning daily rewards from staked Runners.</p>
+          <p className="mt-1 text-[11px] text-[#8f9fba]">
+            Users currently earning daily rewards from staked Runners. {normalizedSearch ? `${matchingActiveVrs.length} matching stakes` : `Showing ${visibleActiveVrs.length} of ${matchingActiveVrs.length} stakes`}
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[780px] text-left">
@@ -2619,9 +2644,9 @@ function VrsSection({
             <tbody className="divide-y divide-[#1e3a78] text-xs">
               {isLoading ? (
                 <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-300" />Loading active VRS…</td></tr>
-              ) : activeVrs.length === 0 ? (
-                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">No active VRS stakes found.</td></tr>
-              ) : activeVrs.map((stake) => (
+              ) : matchingActiveVrs.length === 0 ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">{normalizedSearch ? 'No active VRS stakes found for this Stepora ID.' : 'No active VRS stakes found.'}</td></tr>
+              ) : visibleActiveVrs.map((stake) => (
                 <tr key={stake.userId} className="hover:bg-[#10234a]">
                   <td className="px-5 py-3.5">
                     <div className="font-semibold text-white">{stake.username}</div>
@@ -2641,7 +2666,9 @@ function VrsSection({
       <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
         <div className="border-b border-[#1e3a78] px-4 py-4 sm:px-5">
           <h2 className="text-sm font-bold text-white">Reward history</h2>
-          <p className="mt-1 text-[11px] text-[#8f9fba]">VRS rewards already credited to users, newest first.</p>
+          <p className="mt-1 text-[11px] text-[#8f9fba]">
+            VRS rewards already credited to users, newest first. {normalizedSearch ? `${matchingRewardHistory.length} matching rewards` : `Showing ${visibleRewardHistory.length} of ${matchingRewardHistory.length} rewards`}
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[700px] text-left">
@@ -2657,9 +2684,9 @@ function VrsSection({
             <tbody className="divide-y divide-[#1e3a78] text-xs">
               {isLoading ? (
                 <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-300" />Loading reward history…</td></tr>
-              ) : rewardHistory.length === 0 ? (
-                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">No VRS rewards have been recorded yet.</td></tr>
-              ) : rewardHistory.map((reward) => (
+              ) : matchingRewardHistory.length === 0 ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">{normalizedSearch ? 'No VRS rewards found for this Stepora ID.' : 'No VRS rewards have been recorded yet.'}</td></tr>
+              ) : visibleRewardHistory.map((reward) => (
                 <tr key={reward.id} className="hover:bg-[#10234a]">
                   <td className="px-5 py-3.5">
                     <div className="font-semibold text-white">{reward.username}</div>
