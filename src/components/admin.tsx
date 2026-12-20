@@ -725,7 +725,7 @@ export const Admin: React.FC = () => {
       '30d': 30 * 24 * 60 * 60 * 1000,
     };
     return transactions.filter((transaction) => {
-      if (activeView !== 'overview' && activeView !== 'security' && activeView !== 'staff-team' && activeView !== 'runner-purchases' && transaction.type !== activeView) return false;
+      if ((activeView === 'deposit' || activeView === 'withdrawal') && transaction.type !== activeView) return false;
       if (dateRange === 'all') return true;
       const timestamp = Date.parse(transaction.createdAt);
       return Number.isFinite(timestamp) && timestamp >= now - rangeMs[dateRange];
