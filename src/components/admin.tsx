@@ -10,6 +10,8 @@ import {
   ChevronDown,
   CircleDollarSign,
   Clock3,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   LayoutDashboard,
   KeyRound,
@@ -297,6 +299,7 @@ export const Admin: React.FC = () => {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<AdminRole | null>(null);
   const [password, setPassword] = useState('');
+  const [isLoginPasswordVisible, setIsLoginPasswordVisible] = useState(false);
   const [code, setCode] = useState('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
   const [manualEntryKey, setManualEntryKey] = useState('');
@@ -1177,15 +1180,26 @@ export const Admin: React.FC = () => {
                   className="w-full rounded-xl border border-[#24466f] bg-[#06132e] px-4 py-3 text-sm text-white outline-none focus:border-cyan-300"
                 />
                 <label className="block text-xs font-semibold text-[#d6cfcb]" htmlFor="admin-password">Password</label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className="w-full rounded-xl border border-[#24466f] bg-[#06132e] px-4 py-3 text-sm text-white outline-none focus:border-cyan-300"
-                />
+                <div className="relative">
+                  <input
+                    id="admin-password"
+                    type={isLoginPasswordVisible ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="w-full rounded-xl border border-[#24466f] bg-[#06132e] px-4 py-3 pr-11 text-sm text-white outline-none focus:border-cyan-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsLoginPasswordVisible((visible) => !visible)}
+                    aria-label={isLoginPasswordVisible ? 'Hide password' : 'Show password'}
+                    aria-pressed={isLoginPasswordVisible}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-[#8f9fba] hover:text-white"
+                  >
+                    {isLoginPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {error && <p role="alert" className="text-xs font-medium text-rose-300">{error}</p>}
                 <button
                   disabled={isLoading}
@@ -2765,20 +2779,33 @@ function PasswordField({
   autoComplete: string;
   minLength?: number;
 }) {
+  const [isVisible, setIsVisible] = useState(false);
+
   return (
     <>
       <label className="block text-xs font-semibold text-[#d6cfcb]" htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="password"
-        autoComplete={autoComplete}
-        required
-        minLength={minLength}
-        maxLength={128}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
-      />
+      <div className="relative">
+        <input
+          id={id}
+          type={isVisible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          required
+          minLength={minLength}
+          maxLength={128}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 pr-10 text-sm text-white outline-none focus:border-cyan-300"
+        />
+        <button
+          type="button"
+          onClick={() => setIsVisible((visible) => !visible)}
+          aria-label={isVisible ? 'Hide password' : 'Show password'}
+          aria-pressed={isVisible}
+          className="absolute inset-y-0 right-0 flex items-center px-3 text-[#8f9fba] hover:text-white"
+        >
+          {isVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
     </>
   );
 }
