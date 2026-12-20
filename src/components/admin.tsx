@@ -39,7 +39,7 @@ type AdminScreen = 'login' | 'setup' | 'verify' | 'dashboard';
 type TransactionType = 'deposit' | 'withdrawal';
 type DateRange = '24h' | '7d' | '30d' | 'all';
 type AdminRole = 'admin' | 'staff';
-type AdminView = 'overview' | TransactionType | 'runner-purchases' | 'profile' | 'security' | 'staff-team' | 'runner-pricing' | 'runner' | 'announcement';
+type AdminView = 'overview' | TransactionType | 'runner-purchases' | 'profile' | 'security' | 'staff-team' | 'runner-pricing' | 'runner' | 'announcement' | 'vrs';
 
 interface AdminTransaction {
   id: string;
@@ -128,6 +128,27 @@ interface AdminActiveWorkout {
   elapsedSeconds: number;
   tokensEarned: number;
   lastUpdated: number;
+}
+
+interface AdminVrsStake {
+  userId: string;
+  username: string;
+  steporaId: string;
+  runners: string[];
+  dailyReward: number;
+  startedAt: string;
+  nextRewardAt: string;
+}
+
+interface AdminVrsReward {
+  id: string;
+  userId: string;
+  username: string;
+  steporaId: string;
+  runners: string[];
+  amount: number;
+  periods: number;
+  createdAt: string;
 }
 
 interface AdminApiResponse {
@@ -298,6 +319,11 @@ export const Admin: React.FC = () => {
   const [activeWorkouts, setActiveWorkouts] = useState<AdminActiveWorkout[]>([]);
   const [isLoadingActiveWorkouts, setIsLoadingActiveWorkouts] = useState(false);
   const [activeWorkoutsError, setActiveWorkoutsError] = useState('');
+  const [activeVrs, setActiveVrs] = useState<AdminVrsStake[]>([]);
+  const [vrsRewardHistory, setVrsRewardHistory] = useState<AdminVrsReward[]>([]);
+  const [isLoadingVrs, setIsLoadingVrs] = useState(false);
+  const [vrsError, setVrsError] = useState('');
+  const [vrsRefreshKey, setVrsRefreshKey] = useState(0);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -521,6 +547,31 @@ export const Admin: React.FC = () => {
       });
     return () => { isCurrent = false; };
   }, [activeView, role, sessionToken]);
+
+  useEffect(() => {
+    if (!sessionToken || role !== 'admin' || activeView !== 'vrs') return;
+    let isCurrent = true;
+    setIsLoadingVrs(true);
+    setVrsError('');
+    adminRequest<{
+      activeVrs: AdminVrsStake[];
+      rewardHistory: AdminVrsReward[];
+    }>('/api/admin/vrs', { method: 'GET' }, sessionToken)
+      .then((result) => {
+        if (!isCurrent) return;
+        setActiveVrs(result.activeVrs);
+        setVrsRewardHistory(result.rewardHistory);
+      })
+      .catch((loadError: unknown) => {
+        if (isCurrent) {
+          setVrsError(loadError instanceof Error ? loadError.message : 'Could not load VRS rewards.');
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingVrs(false);
+      });
+    return () => { isCurrent = false; };
+  }, [activeView, role, sessionToken, vrsRefreshKey]);
 
   useEffect(() => {
     if (!sessionToken || role !== 'admin' || activeView !== 'runner') return;
@@ -1202,6 +1253,14 @@ export const Admin: React.FC = () => {
                 <Percent className="h-5 w-5" />
               </button>
               <button
+                title="VRS rewards"
+                aria-label="VRS rewards"
+                onClick={() => { setActiveView('vrs'); setMobileNavOpen(false); }}
+                className={`grid h-11 w-11 place-items-center rounded-xl border-l-[3px] transition ${activeView === 'vrs' ? 'border-cyan-300 bg-[#142b5b] text-cyan-200' : 'border-transparent text-[#c5bfbb] hover:bg-[#10234a]'}`}
+              >
+                <CircleDollarSign className="h-5 w-5" />
+              </button>
+              <button
                 title="User profile"
                 aria-label="User profile"
                 onClick={() => { setActiveView('profile'); setMobileNavOpen(false); }}
@@ -1249,8 +1308,8 @@ export const Admin: React.FC = () => {
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-2 text-sm font-semibold">
-              {activeView === 'overview' ? <LayoutDashboard className="h-4 w-4 text-[#f15408]" /> : activeView === 'security' ? <ShieldCheck className="h-4 w-4 text-[#f15408]" /> : activeView === 'staff-team' ? <Users className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-purchases' ? <ShoppingBag className="h-4 w-4 text-[#f15408]" /> : activeView === 'runner' ? <Footprints className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-pricing' ? <Percent className="h-4 w-4 text-cyan-300" /> : activeView === 'profile' ? <UserRound className="h-4 w-4 text-[#f15408]" /> : activeView === 'announcement' ? <Megaphone className="h-4 w-4 text-cyan-300" /> : <ArrowLeftRight className="h-4 w-4 text-[#f15408]" />}
-              {activeView === 'overview' ? 'Dashboard' : activeView === 'security' ? 'Security & accounts' : activeView === 'staff-team' ? 'Staff team' : activeView === 'deposit' ? 'Deposits' : activeView === 'withdrawal' ? 'Withdrawals' : activeView === 'runner-purchases' ? 'Runner purchases' : activeView === 'runner' ? 'Runner' : activeView === 'runner-pricing' ? 'Runner prices' : activeView === 'announcement' ? 'Announcement' : 'User profile'}
+              {activeView === 'overview' ? <LayoutDashboard className="h-4 w-4 text-[#f15408]" /> : activeView === 'security' ? <ShieldCheck className="h-4 w-4 text-[#f15408]" /> : activeView === 'staff-team' ? <Users className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-purchases' ? <ShoppingBag className="h-4 w-4 text-[#f15408]" /> : activeView === 'runner' ? <Footprints className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-pricing' ? <Percent className="h-4 w-4 text-cyan-300" /> : activeView === 'profile' ? <UserRound className="h-4 w-4 text-[#f15408]" /> : activeView === 'announcement' ? <Megaphone className="h-4 w-4 text-cyan-300" /> : activeView === 'vrs' ? <CircleDollarSign className="h-4 w-4 text-cyan-300" /> : <ArrowLeftRight className="h-4 w-4 text-[#f15408]" />}
+              {activeView === 'overview' ? 'Dashboard' : activeView === 'security' ? 'Security & accounts' : activeView === 'staff-team' ? 'Staff team' : activeView === 'deposit' ? 'Deposits' : activeView === 'withdrawal' ? 'Withdrawals' : activeView === 'runner-purchases' ? 'Runner purchases' : activeView === 'runner' ? 'Runner' : activeView === 'runner-pricing' ? 'Runner prices' : activeView === 'announcement' ? 'Announcement' : activeView === 'vrs' ? 'VRS rewards' : 'User profile'}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -1285,7 +1344,7 @@ export const Admin: React.FC = () => {
             </div>
           )}
 
-          {activeView !== 'security' && activeView !== 'staff-team' && activeView !== 'profile' && activeView !== 'runner-pricing' && activeView !== 'runner' && activeView !== 'announcement' && <div className="flex flex-wrap items-center justify-between gap-3">
+          {activeView !== 'security' && activeView !== 'staff-team' && activeView !== 'profile' && activeView !== 'runner-pricing' && activeView !== 'runner' && activeView !== 'announcement' && activeView !== 'vrs' && <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               {rangeLabels.map(({ id, label }) => (
                 <button
@@ -1859,6 +1918,16 @@ export const Admin: React.FC = () => {
                 </form>
               )}
             </section>
+          )}
+
+          {activeView === 'vrs' && role === 'admin' && (
+            <VrsSection
+              activeVrs={activeVrs}
+              rewardHistory={vrsRewardHistory}
+              isLoading={isLoadingVrs}
+              error={vrsError}
+              onRefresh={() => setVrsRefreshKey((key) => key + 1)}
+            />
           )}
 
           {activeView === 'overview' && (
@@ -2477,6 +2546,123 @@ function formatWorkoutDuration(seconds: number): string {
   const minutes = Math.floor((safeSeconds % 3600) / 60);
   const remainingSeconds = safeSeconds % 60;
   return [hours, minutes, remainingSeconds].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
+function VrsSection({
+  activeVrs,
+  rewardHistory,
+  isLoading,
+  error,
+  onRefresh,
+}: {
+  activeVrs: AdminVrsStake[];
+  rewardHistory: AdminVrsReward[];
+  isLoading: boolean;
+  error: string;
+  onRefresh: () => void;
+}) {
+  const totalRewards = rewardHistory.reduce((total, reward) => total + reward.amount, 0);
+
+  return (
+    <div className="space-y-5">
+      <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1e3a78] px-4 py-4 sm:px-5">
+          <div>
+            <h2 className="text-sm font-bold text-white">VRS overview</h2>
+            <p className="mt-1 text-[11px] text-[#8f9fba]">
+              {activeVrs.length} active stake{activeVrs.length === 1 ? '' : 's'} · {rewardHistory.length} rewards · {currency.format(totalRewards)} issued
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#10234a] px-3 py-2 text-xs font-semibold text-white hover:border-cyan-300 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+        {error && <p role="alert" className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-3 text-xs text-rose-200">{error}</p>}
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+        <div className="border-b border-[#1e3a78] px-4 py-4 sm:px-5">
+          <h2 className="text-sm font-bold text-white">Active VRS</h2>
+          <p className="mt-1 text-[11px] text-[#8f9fba]">Users currently earning daily rewards from staked Runners.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[780px] text-left">
+            <thead className="bg-[#06132e] text-[10px] uppercase tracking-wider text-[#8f9fba]">
+              <tr>
+                <th className="px-5 py-3 font-semibold">User</th>
+                <th className="px-5 py-3 font-semibold">Staked Runners</th>
+                <th className="px-5 py-3 text-right font-semibold">Daily reward</th>
+                <th className="px-5 py-3 font-semibold">Started</th>
+                <th className="px-5 py-3 font-semibold">Next reward</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1e3a78] text-xs">
+              {isLoading ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-300" />Loading active VRS…</td></tr>
+              ) : activeVrs.length === 0 ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">No active VRS stakes found.</td></tr>
+              ) : activeVrs.map((stake) => (
+                <tr key={stake.userId} className="hover:bg-[#10234a]">
+                  <td className="px-5 py-3.5">
+                    <div className="font-semibold text-white">{stake.username}</div>
+                    <div className="mt-1 text-[10px] text-[#8f9fba]">Stepora ID: {stake.steporaId}</div>
+                  </td>
+                  <td className="px-5 py-3.5 text-[#c5bfbb]">{stake.runners.join(', ') || '—'}</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-emerald-300">{currency.format(stake.dailyReward)}</td>
+                  <td className="px-5 py-3.5 text-[#aab9d0]">{stake.startedAt ? new Date(stake.startedAt).toLocaleString() : '—'}</td>
+                  <td className="px-5 py-3.5 text-[#aab9d0]">{stake.nextRewardAt ? new Date(stake.nextRewardAt).toLocaleString() : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+        <div className="border-b border-[#1e3a78] px-4 py-4 sm:px-5">
+          <h2 className="text-sm font-bold text-white">Reward history</h2>
+          <p className="mt-1 text-[11px] text-[#8f9fba]">VRS rewards already credited to users, newest first.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-left">
+            <thead className="bg-[#06132e] text-[10px] uppercase tracking-wider text-[#8f9fba]">
+              <tr>
+                <th className="px-5 py-3 font-semibold">User</th>
+                <th className="px-5 py-3 font-semibold">Runners</th>
+                <th className="px-5 py-3 text-right font-semibold">Reward</th>
+                <th className="px-5 py-3 text-right font-semibold">Days earned</th>
+                <th className="px-5 py-3 font-semibold">Given at</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1e3a78] text-xs">
+              {isLoading ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-300" />Loading reward history…</td></tr>
+              ) : rewardHistory.length === 0 ? (
+                <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">No VRS rewards have been recorded yet.</td></tr>
+              ) : rewardHistory.map((reward) => (
+                <tr key={reward.id} className="hover:bg-[#10234a]">
+                  <td className="px-5 py-3.5">
+                    <div className="font-semibold text-white">{reward.username}</div>
+                    <div className="mt-1 text-[10px] text-[#8f9fba]">Stepora ID: {reward.steporaId}</div>
+                  </td>
+                  <td className="px-5 py-3.5 text-[#c5bfbb]">{reward.runners.join(', ') || '—'}</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-emerald-300">{currency.format(reward.amount)}</td>
+                  <td className="px-5 py-3.5 text-right text-[#c5bfbb]">{reward.periods}</td>
+                  <td className="px-5 py-3.5 text-[#aab9d0]">{reward.createdAt ? new Date(reward.createdAt).toLocaleString() : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 function RunnerPurchaseTable({
