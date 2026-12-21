@@ -41,7 +41,7 @@ type AdminScreen = 'login' | 'setup' | 'verify' | 'dashboard';
 type TransactionType = 'deposit' | 'withdrawal';
 type DateRange = '24h' | '7d' | '30d' | 'all';
 type AdminRole = 'admin' | 'staff';
-type AdminView = 'overview' | TransactionType | 'runner-purchases' | 'profile' | 'security' | 'staff-team' | 'runner-pricing' | 'runner' | 'announcement' | 'vrs';
+type AdminView = 'overview' | TransactionType | 'runner-purchases' | 'profile' | 'security' | 'staff-team' | 'runner-pricing' | 'runner' | 'announcement' | 'vrs' | 'runner-cooldowns';
 
 interface AdminTransaction {
   id: string;
@@ -151,6 +151,18 @@ interface AdminVrsReward {
   amount: number;
   periods: number;
   createdAt: string;
+}
+
+interface AdminRunnerCooldown {
+  id: string;
+  userId: string;
+  username: string;
+  steporaId: string;
+  runnerId: string;
+  runnerName: string;
+  serial: string;
+  cooldownKey: string;
+  expiresAt: number;
 }
 
 interface AdminApiResponse {
@@ -327,6 +339,12 @@ export const Admin: React.FC = () => {
   const [isLoadingVrs, setIsLoadingVrs] = useState(false);
   const [vrsError, setVrsError] = useState('');
   const [vrsRefreshKey, setVrsRefreshKey] = useState(0);
+  const [runnerCooldowns, setRunnerCooldowns] = useState<AdminRunnerCooldown[]>([]);
+  const [isLoadingRunnerCooldowns, setIsLoadingRunnerCooldowns] = useState(false);
+  const [runnerCooldownsError, setRunnerCooldownsError] = useState('');
+  const [runnerCooldownsRefreshKey, setRunnerCooldownsRefreshKey] = useState(0);
+  const [runnerCooldownSerialSearch, setRunnerCooldownSerialSearch] = useState('');
+  const [removingRunnerCooldownId, setRemovingRunnerCooldownId] = useState('');
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -577,6 +595,30 @@ export const Admin: React.FC = () => {
   }, [activeView, role, sessionToken, vrsRefreshKey]);
 
   useEffect(() => {
+    if (!sessionToken || role !== 'admin' || activeView !== 'runner-cooldowns') return;
+    let isCurrent = true;
+    setIsLoadingRunnerCooldowns(true);
+    setRunnerCooldownsError('');
+    adminRequest<{ runnerCooldowns: AdminRunnerCooldown[] }>(
+      '/api/admin/runner-cooldowns',
+      { method: 'GET' },
+      sessionToken,
+    )
+      .then((result) => {
+        if (isCurrent) setRunnerCooldowns(result.runnerCooldowns);
+      })
+      .catch((loadError: unknown) => {
+        if (isCurrent) {
+          setRunnerCooldownsError(loadError instanceof Error ? loadError.message : 'Could not load Runner cooldowns.');
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingRunnerCooldowns(false);
+      });
+    return () => { isCurrent = false; };
+  }, [activeView, role, sessionToken, runnerCooldownsRefreshKey]);
+
+  useEffect(() => {
     if (!sessionToken || role !== 'admin' || activeView !== 'runner') return;
     let isCurrent = true;
     setIsLoadingRunnerRules(true);
@@ -717,6 +759,25 @@ export const Admin: React.FC = () => {
       setError(stopError instanceof Error ? stopError.message : 'Could not force stop the workout.');
     } finally {
       setStoppingWorkoutUserId(null);
+    }
+  };
+
+  const handleRemoveRunnerCooldown = async (cooldown: AdminRunnerCooldown) => {
+    if (!sessionToken || role !== 'admin') return;
+    setRemovingRunnerCooldownId(cooldown.id);
+    setRunnerCooldownsError('');
+    setNotice('');
+    try {
+      const result = await adminRequest<{ message: string }>('/api/admin/runner-cooldowns', {
+        method: 'DELETE',
+        body: JSON.stringify({ userId: cooldown.userId, cooldownKey: cooldown.cooldownKey }),
+      }, sessionToken);
+      setRunnerCooldowns((current) => current.filter((entry) => entry.id !== cooldown.id));
+      setNotice(result.message);
+    } catch (removeError: unknown) {
+      setRunnerCooldownsError(removeError instanceof Error ? removeError.message : 'Could not remove this Runner cooldown.');
+    } finally {
+      setRemovingRunnerCooldownId('');
     }
   };
 
@@ -1267,6 +1328,14 @@ export const Admin: React.FC = () => {
                 <Percent className="h-5 w-5" />
               </button>
               <button
+                title="Runner cooldowns"
+                aria-label="Runner cooldowns"
+                onClick={() => { setActiveView('runner-cooldowns'); setMobileNavOpen(false); }}
+                className={`grid h-11 w-11 place-items-center rounded-xl border-l-[3px] transition ${activeView === 'runner-cooldowns' ? 'border-cyan-300 bg-[#142b5b] text-cyan-200' : 'border-transparent text-[#c5bfbb] hover:bg-[#10234a]'}`}
+              >
+                <Clock3 className="h-5 w-5" />
+              </button>
+              <button
                 title="VRS rewards"
                 aria-label="VRS rewards"
                 onClick={() => { setActiveView('vrs'); setMobileNavOpen(false); }}
@@ -1322,8 +1391,8 @@ export const Admin: React.FC = () => {
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-2 text-sm font-semibold">
-              {activeView === 'overview' ? <LayoutDashboard className="h-4 w-4 text-[#f15408]" /> : activeView === 'security' ? <ShieldCheck className="h-4 w-4 text-[#f15408]" /> : activeView === 'staff-team' ? <Users className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-purchases' ? <ShoppingBag className="h-4 w-4 text-[#f15408]" /> : activeView === 'runner' ? <Footprints className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-pricing' ? <Percent className="h-4 w-4 text-cyan-300" /> : activeView === 'profile' ? <UserRound className="h-4 w-4 text-[#f15408]" /> : activeView === 'announcement' ? <Megaphone className="h-4 w-4 text-cyan-300" /> : activeView === 'vrs' ? <CircleDollarSign className="h-4 w-4 text-cyan-300" /> : <ArrowLeftRight className="h-4 w-4 text-[#f15408]" />}
-              {activeView === 'overview' ? 'Dashboard' : activeView === 'security' ? 'Security & accounts' : activeView === 'staff-team' ? 'Staff team' : activeView === 'deposit' ? 'Deposits' : activeView === 'withdrawal' ? 'Withdrawals' : activeView === 'runner-purchases' ? 'Runner purchases' : activeView === 'runner' ? 'Runner' : activeView === 'runner-pricing' ? 'Runner prices' : activeView === 'announcement' ? 'Announcement' : activeView === 'vrs' ? 'VRS rewards' : 'User profile'}
+              {activeView === 'overview' ? <LayoutDashboard className="h-4 w-4 text-[#f15408]" /> : activeView === 'security' ? <ShieldCheck className="h-4 w-4 text-[#f15408]" /> : activeView === 'staff-team' ? <Users className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-purchases' ? <ShoppingBag className="h-4 w-4 text-[#f15408]" /> : activeView === 'runner' ? <Footprints className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-pricing' ? <Percent className="h-4 w-4 text-cyan-300" /> : activeView === 'profile' ? <UserRound className="h-4 w-4 text-[#f15408]" /> : activeView === 'announcement' ? <Megaphone className="h-4 w-4 text-cyan-300" /> : activeView === 'vrs' ? <CircleDollarSign className="h-4 w-4 text-cyan-300" /> : activeView === 'runner-cooldowns' ? <Clock3 className="h-4 w-4 text-cyan-300" /> : <ArrowLeftRight className="h-4 w-4 text-[#f15408]" />}
+              {activeView === 'overview' ? 'Dashboard' : activeView === 'security' ? 'Security & accounts' : activeView === 'staff-team' ? 'Staff team' : activeView === 'deposit' ? 'Deposits' : activeView === 'withdrawal' ? 'Withdrawals' : activeView === 'runner-purchases' ? 'Runner purchases' : activeView === 'runner' ? 'Runner' : activeView === 'runner-pricing' ? 'Runner prices' : activeView === 'announcement' ? 'Announcement' : activeView === 'vrs' ? 'VRS rewards' : activeView === 'runner-cooldowns' ? 'Runner cooldowns' : 'User profile'}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -1358,7 +1427,7 @@ export const Admin: React.FC = () => {
             </div>
           )}
 
-          {activeView !== 'security' && activeView !== 'staff-team' && activeView !== 'profile' && activeView !== 'runner-pricing' && activeView !== 'runner' && activeView !== 'announcement' && activeView !== 'vrs' && <div className="flex flex-wrap items-center justify-between gap-3">
+          {activeView !== 'security' && activeView !== 'staff-team' && activeView !== 'profile' && activeView !== 'runner-pricing' && activeView !== 'runner' && activeView !== 'announcement' && activeView !== 'vrs' && activeView !== 'runner-cooldowns' && <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               {rangeLabels.map(({ id, label }) => (
                 <button
@@ -1941,6 +2010,19 @@ export const Admin: React.FC = () => {
               isLoading={isLoadingVrs}
               error={vrsError}
               onRefresh={() => setVrsRefreshKey((key) => key + 1)}
+            />
+          )}
+
+          {activeView === 'runner-cooldowns' && role === 'admin' && (
+            <RunnerCooldownSection
+              cooldowns={runnerCooldowns}
+              isLoading={isLoadingRunnerCooldowns}
+              error={runnerCooldownsError}
+              serialSearch={runnerCooldownSerialSearch}
+              onSerialSearchChange={(value) => setRunnerCooldownSerialSearch(value.replace(/\D/g, '').slice(0, 4))}
+              removingId={removingRunnerCooldownId}
+              onRemove={handleRemoveRunnerCooldown}
+              onRefresh={() => setRunnerCooldownsRefreshKey((key) => key + 1)}
             />
           )}
 
@@ -2703,6 +2785,108 @@ function VrsSection({
         </div>
       </section>
     </div>
+  );
+}
+
+function RunnerCooldownSection({
+  cooldowns,
+  isLoading,
+  error,
+  serialSearch,
+  onSerialSearchChange,
+  removingId,
+  onRemove,
+  onRefresh,
+}: {
+  cooldowns: AdminRunnerCooldown[];
+  isLoading: boolean;
+  error: string;
+  serialSearch: string;
+  onSerialSearchChange: (value: string) => void;
+  removingId: string;
+  onRemove: (cooldown: AdminRunnerCooldown) => void;
+  onRefresh: () => void;
+}) {
+  const visibleCooldowns = cooldowns.filter((cooldown) =>
+    cooldown.serial.includes(serialSearch),
+  );
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1e3a78] px-4 py-4 sm:px-5">
+        <div>
+          <h2 className="text-sm font-bold text-white">Runner cooldowns</h2>
+          <p className="mt-1 text-[11px] text-[#8f9fba]">
+            {visibleCooldowns.length} Runner{visibleCooldowns.length === 1 ? '' : 's'} on cooldown. Search by the Runner’s four-digit serial number.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2 focus-within:border-cyan-300">
+            <Search className="h-3.5 w-3.5 shrink-0 text-[#8f9fba]" />
+            <input
+              type="search"
+              inputMode="numeric"
+              maxLength={4}
+              value={serialSearch}
+              onChange={(event) => onSerialSearchChange(event.target.value)}
+              placeholder="4-digit Runner #"
+              aria-label="Search cooldowns by Runner four-digit serial number"
+              className="w-36 bg-transparent text-xs text-white outline-none placeholder:text-[#64748b]"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="flex items-center gap-2 rounded-lg border border-[#24466f] bg-[#10234a] px-3 py-2 text-xs font-semibold text-white hover:border-cyan-300 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+      </div>
+      {error && <p role="alert" className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-3 text-xs text-rose-200">{error}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] text-left">
+          <thead className="bg-[#06132e] text-[10px] uppercase tracking-wider text-[#8f9fba]">
+            <tr>
+              <th className="px-5 py-3 font-semibold">User</th>
+              <th className="px-5 py-3 font-semibold">Runner</th>
+              <th className="px-5 py-3 font-semibold">Serial number</th>
+              <th className="px-5 py-3 font-semibold">Cooldown ends</th>
+              <th className="px-5 py-3 text-right font-semibold">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#1e3a78] text-xs">
+            {isLoading ? (
+              <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin text-cyan-300" />Loading Runner cooldowns…</td></tr>
+            ) : visibleCooldowns.length === 0 ? (
+              <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8f9fba]">{serialSearch ? 'No cooldowns found for that Runner serial number.' : 'No Runners are currently on cooldown.'}</td></tr>
+            ) : visibleCooldowns.map((cooldown) => (
+              <tr key={cooldown.id} className="hover:bg-[#10234a]">
+                <td className="px-5 py-3.5">
+                  <div className="font-semibold text-white">{cooldown.username}</div>
+                  <div className="mt-1 text-[10px] text-[#8f9fba]">Stepora ID: {cooldown.steporaId}</div>
+                </td>
+                <td className="px-5 py-3.5 text-[#c5bfbb]">{cooldown.runnerName}</td>
+                <td className="px-5 py-3.5 font-mono text-cyan-200">{cooldown.serial ? `#${cooldown.serial}` : 'Unavailable'}</td>
+                <td className="px-5 py-3.5 text-[#aab9d0]">{new Date(cooldown.expiresAt).toLocaleString()}</td>
+                <td className="px-5 py-3.5 text-right">
+                  <button
+                    type="button"
+                    disabled={removingId === cooldown.id}
+                    onClick={() => onRemove(cooldown)}
+                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    {removingId === cooldown.id ? 'Removing…' : 'Remove cooldown'}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
