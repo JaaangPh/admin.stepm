@@ -84,6 +84,28 @@ interface AdminUserProfile {
   username: string;
   userId: string;
   steporaId: string;
+  referralCode: string;
+  invitedBy: {
+    username: string;
+    userId: string;
+    steporaId: string;
+  } | null;
+  directReferrals: Array<{
+    userId: string;
+    username: string;
+    steporaId: string;
+    createdAt: string;
+  }>;
+  referralRewards: Array<{
+    id: string;
+    referredUserId: string;
+    referredUsername: string;
+    referredSteporaId: string;
+    runnerId: string;
+    generation: number;
+    amount: number;
+    createdAt: string;
+  }>;
   status: string;
   ownedRunners: Array<{ id: string; runnerId: string; serial: string; purchasedAt: number }>;
   transactions: Array<{
@@ -2370,6 +2392,92 @@ function UserProfileSection({
               <span className={`rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase ${profile.status.toLowerCase() === 'active' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-300'}`}>
                 {profile.status}
               </span>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Referral details</h2>
+              <p className="mt-1 text-[11px] text-[#8f9fba]">Invitation relationship and rewards credited to this user</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-[#1e3a78] bg-[#081b3d] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#8f9fba]">Referral code</p>
+                <p className="mt-2 font-mono text-sm font-bold text-cyan-200">{profile.referralCode || '—'}</p>
+              </div>
+              <div className="rounded-xl border border-[#1e3a78] bg-[#081b3d] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#8f9fba]">Invited by</p>
+                {profile.invitedBy ? (
+                  <>
+                    <p className="mt-2 text-sm font-bold text-white">{profile.invitedBy.username}</p>
+                    <p className="mt-1 font-mono text-[10px] text-cyan-200">ID {profile.invitedBy.steporaId}</p>
+                  </>
+                ) : <p className="mt-2 text-sm text-[#8f9fba]">No referrer recorded</p>}
+              </div>
+              <div className="rounded-xl border border-[#1e3a78] bg-[#081b3d] p-4">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[#8f9fba]">Total referral rewards</p>
+                <p className="mt-2 text-sm font-bold text-emerald-300">
+                  {currency.format(profile.referralRewards.reduce((total, reward) => total + reward.amount, 0))}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+              <div className="border-b border-[#1e3a78] px-4 py-3">
+                <h3 className="text-xs font-semibold text-white">Users invited ({profile.directReferrals.length})</h3>
+              </div>
+              {profile.directReferrals.length === 0 ? (
+                <p className="px-4 py-5 text-xs text-[#8f9fba]">No direct referrals found.</p>
+              ) : (
+                <ul className="divide-y divide-[#1e3a78]">
+                  {profile.directReferrals.map((referral) => (
+                    <li key={referral.userId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                      <div>
+                        <p className="text-xs font-semibold text-white">{referral.username}</p>
+                        <p className="mt-1 font-mono text-[10px] text-cyan-200">ID {referral.steporaId}</p>
+                      </div>
+                      <span className="text-[10px] text-[#8f9fba]">
+                        Joined {referral.createdAt ? new Date(referral.createdAt).toLocaleDateString() : '—'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-[#1e3a78] bg-[#081b3d]">
+              <div className="border-b border-[#1e3a78] px-4 py-3">
+                <h3 className="text-xs font-semibold text-white">Referral rewards received ({profile.referralRewards.length})</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left">
+                  <thead className="bg-[#06132e] text-[10px] uppercase tracking-wider text-[#8f9fba]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Referred member</th>
+                      <th className="px-4 py-3 font-semibold">Generation</th>
+                      <th className="px-4 py-3 font-semibold">Runner</th>
+                      <th className="px-4 py-3 text-right font-semibold">Reward</th>
+                      <th className="px-4 py-3 font-semibold">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1e3a78] text-xs">
+                    {profile.referralRewards.length === 0 ? (
+                      <tr><td colSpan={5} className="px-4 py-6 text-center text-[#8f9fba]">No referral rewards received.</td></tr>
+                    ) : profile.referralRewards.map((reward) => (
+                      <tr key={reward.id} className="hover:bg-[#10234a]">
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-white">{reward.referredUsername}</span>
+                          {reward.referredSteporaId && <span className="mt-1 block font-mono text-[10px] text-[#8f9fba]">ID {reward.referredSteporaId}</span>}
+                        </td>
+                        <td className="px-4 py-3 text-[#c5bfbb]">{reward.generation || '—'}</td>
+                        <td className="px-4 py-3 text-[#c5bfbb]">{runnerNames[reward.runnerId] || reward.runnerId || '—'}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-emerald-300">{currency.format(reward.amount)}</td>
+                        <td className="px-4 py-3 text-[#a39b96]">{reward.createdAt ? new Date(reward.createdAt).toLocaleString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 
