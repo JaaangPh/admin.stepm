@@ -2179,7 +2179,7 @@ export const Admin: React.FC = () => {
 
                 {!isTelegramBotConfigured && (
                   <div className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-100">
-                    Add <code>TELEGRAM_BOT_TOKEN</code> to the backend environment, then restart or redeploy the API. Never put the bot token in this admin page or a <code>VITE_</code> variable.
+                    Add <code>TELEGRAM_ANNOUNCEMENT_BOT_TOKEN</code> to the backend environment, then restart or redeploy the API. This is separate from the signup bot token. Never put a bot token in this admin page or a <code>VITE_</code> variable.
                   </div>
                 )}
 
