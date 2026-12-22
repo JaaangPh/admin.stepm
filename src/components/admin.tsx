@@ -41,6 +41,7 @@ import { DEFAULT_ANNOUNCEMENT, type AnnouncementContent } from '../types/announc
 import {
   DEFAULT_TELEGRAM_ANNOUNCEMENT,
   TELEGRAM_ANNOUNCEMENT_INTERVAL_OPTIONS,
+  type TelegramAnnouncementDestination,
   type TelegramAnnouncementSettings,
 } from '../types/telegramAnnouncement';
 
@@ -201,6 +202,14 @@ interface AdminApiResponse {
 
 const SESSION_KEY = 'stepora_admin_session';
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+const getTelegramDestinationKey = (destination: TelegramAnnouncementDestination) => (
+  `${destination.chatId}\u0000${destination.topicId}`
+);
+const getTelegramDestinationLabel = (destination: TelegramAnnouncementDestination) => (
+  destination.topicId
+    ? `${destination.chatId} · Topic ${destination.topicId}`
+    : destination.chatId
+);
 const runnerNames: Record<string, string> = {
   'snk-1': 'Cyber Aero Walker',
   'snk-2': 'Bio Surge Trainer',
@@ -419,8 +428,10 @@ export const Admin: React.FC = () => {
   const [isProcessingAnnouncementImage, setIsProcessingAnnouncementImage] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [telegramAnnouncements, setTelegramAnnouncements] = useState<TelegramAnnouncementSettings[]>([]);
-  const [telegramDestinations, setTelegramDestinations] = useState<string[]>([]);
+  const [persistedTelegramDestinationKeys, setPersistedTelegramDestinationKeys] = useState<string[]>([]);
+  const [telegramDestinations, setTelegramDestinations] = useState<TelegramAnnouncementDestination[]>([]);
   const [newTelegramDestination, setNewTelegramDestination] = useState('');
+  const [newTelegramTopicId, setNewTelegramTopicId] = useState('');
   const [isSavingTelegramDestination, setIsSavingTelegramDestination] = useState(false);
   const [activeTelegramAnnouncementId, setActiveTelegramAnnouncementId] = useState('');
   const [isLoadingTelegramAnnouncement, setIsLoadingTelegramAnnouncement] = useState(false);
@@ -446,7 +457,7 @@ export const Admin: React.FC = () => {
     const announcement: TelegramAnnouncementSettings = {
       ...DEFAULT_TELEGRAM_ANNOUNCEMENT,
       id: crypto.randomUUID(),
-      chatIds: [],
+      destinations: [],
       updatedAt: 0,
       nextRunAt: null,
       lastSentAt: null,
@@ -467,11 +478,12 @@ export const Admin: React.FC = () => {
     setTelegramAnnouncementImageError('');
   };
 
-  const saveTelegramDestinationList = async (destinations: string[]) => {
+  const saveTelegramDestinationList = async (destinations: TelegramAnnouncementDestination[]) => {
+    setError('');
     setIsSavingTelegramDestination(true);
     try {
       const result = await adminRequest<{
-        destinations: string[];
+        destinations: TelegramAnnouncementDestination[];
         message: string;
       }>('/api/admin/telegram-announcement/destinations', {
         method: 'PUT',
@@ -490,34 +502,62 @@ export const Admin: React.FC = () => {
 
   const addTelegramDestination = async () => {
     const chatId = newTelegramDestination.trim();
+    const topicId = newTelegramTopicId.trim();
     if (!/^-?\d{1,20}$/.test(chatId) && !/^@[A-Za-z0-9_]{5,32}$/.test(chatId)) {
       setError('Enter a valid Telegram numeric chat ID or @channel username.');
       return;
     }
-    if (telegramDestinations.includes(chatId)) {
+    if (topicId && (!/^[1-9]\d{0,9}$/.test(topicId) || Number(topicId) > 2_147_483_647)) {
+      setError('Enter a valid positive topic ID, or leave it blank for the group or channel default.');
+      return;
+    }
+    const destination = { chatId, topicId };
+    const destinationKey = getTelegramDestinationKey(destination);
+    if (telegramDestinations.some((item) => getTelegramDestinationKey(item) === destinationKey)) {
       setError('');
-      updateTelegramAnnouncement(activeTelegramAnnouncementId, {
-        chatIds: [...new Set([...(activeTelegramAnnouncement?.chatIds ?? []), chatId])],
-      });
+      if (activeTelegramAnnouncement && !activeTelegramAnnouncement.destinations.some(
+        (item) => getTelegramDestinationKey(item) === destinationKey,
+      )) {
+        updateTelegramAnnouncement(activeTelegramAnnouncementId, {
+          destinations: [...activeTelegramAnnouncement.destinations, destination],
+        });
+      }
       setNotice('That destination is already saved and has been selected for this announcement.');
       setNewTelegramDestination('');
+      setNewTelegramTopicId('');
       return;
     }
 
     setError('');
-    const saved = await saveTelegramDestinationList([...telegramDestinations, chatId]);
+    const saved = await saveTelegramDestinationList([...telegramDestinations, destination]);
     if (!saved) return;
     setTelegramAnnouncements((current) => current.map((item) => (
       item.id === activeTelegramAnnouncementId
-        ? { ...item, chatIds: [...new Set([...item.chatIds, chatId])] }
+        ? { ...item, destinations: item.destinations.some(
+          (existing) => getTelegramDestinationKey(existing) === destinationKey,
+        ) ? item.destinations : [...item.destinations, destination] }
         : item
     )));
     setNewTelegramDestination('');
+    setNewTelegramTopicId('');
   };
 
-  const removeTelegramDestination = async (chatId: string) => {
-    if (!window.confirm(`Remove ${chatId} from the reusable destination list? Existing announcement schedules will keep using it until you edit their destinations.`)) return;
-    await saveTelegramDestinationList(telegramDestinations.filter((item) => item !== chatId));
+  const removeTelegramDestination = async (destination: TelegramAnnouncementDestination) => {
+    const destinationKey = getTelegramDestinationKey(destination);
+    if (
+      persistedTelegramDestinationKeys.includes(destinationKey)
+      || telegramAnnouncements.some((announcement) => announcement.destinations.some(
+        (item) => getTelegramDestinationKey(item) === destinationKey,
+      ))
+    ) {
+      setError('First uncheck this destination from every announcement and save all announcements.');
+      return;
+    }
+    const label = getTelegramDestinationLabel(destination);
+    if (!window.confirm(`Remove ${label} from the reusable destination list?`)) return;
+    await saveTelegramDestinationList(telegramDestinations.filter(
+      (item) => getTelegramDestinationKey(item) !== destinationKey,
+    ));
   };
 
   const processImageFile = async (file: File) => {
@@ -832,7 +872,7 @@ export const Admin: React.FC = () => {
         telegramAnnouncements: TelegramAnnouncementSettings[];
         botConfigured: boolean;
       }>('/api/admin/telegram-announcement', { method: 'GET' }, sessionToken),
-      adminRequest<{ destinations: string[] }>(
+      adminRequest<{ destinations: TelegramAnnouncementDestination[] }>(
         '/api/admin/telegram-announcement/destinations',
         { method: 'GET' },
         sessionToken,
@@ -842,6 +882,9 @@ export const Admin: React.FC = () => {
         if (!isCurrent) return;
         const [settings, destinations] = result;
         setTelegramAnnouncements(settings.telegramAnnouncements);
+        setPersistedTelegramDestinationKeys(settings.telegramAnnouncements.flatMap(
+          (item) => item.destinations.map(getTelegramDestinationKey),
+        ));
         setActiveTelegramAnnouncementId(settings.telegramAnnouncements[0]?.id ?? '');
         setIsTelegramBotConfigured(settings.botConfigured);
         setTelegramDestinations(destinations.destinations);
@@ -1334,7 +1377,7 @@ export const Admin: React.FC = () => {
         announcements: telegramAnnouncements.map((item) => ({
           id: item.id,
           enabled: item.enabled,
-          chatIds: item.chatIds,
+          destinations: item.destinations,
           text: item.text,
           imageUrl: item.imageUrl,
           intervalMinutes: item.intervalMinutes,
@@ -1342,6 +1385,9 @@ export const Admin: React.FC = () => {
       }),
     }, sessionToken);
     setTelegramAnnouncements(result.telegramAnnouncements);
+    setPersistedTelegramDestinationKeys(result.telegramAnnouncements.flatMap(
+      (item) => item.destinations.map(getTelegramDestinationKey),
+    ));
     return result;
   };
 
@@ -2300,7 +2346,7 @@ export const Admin: React.FC = () => {
                     <section className="space-y-3 rounded-lg border border-[#24466f] bg-[#06132e] p-4">
                       <div>
                         <h3 className="text-sm font-bold text-white">Saved group/channel destinations</h3>
-                        <p className="mt-1 text-[11px] text-[#8f9fba]">Add each chat ID once, then reuse it in any announcement.</p>
+                        <p className="mt-1 text-[11px] text-[#8f9fba]">Save a group/channel ID and optional forum topic ID once, then reuse that exact destination.</p>
                       </div>
                       <form
                         onSubmit={(event) => {
@@ -2318,6 +2364,15 @@ export const Admin: React.FC = () => {
                           className="min-w-0 flex-1 rounded-lg border border-[#24466f] bg-[#081b3d] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
                           aria-label="New Telegram group or channel chat ID"
                         />
+                        <input
+                          maxLength={10}
+                          inputMode="numeric"
+                          value={newTelegramTopicId}
+                          onChange={(event) => setNewTelegramTopicId(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                          placeholder="Topic ID (optional)"
+                          className="min-w-0 flex-1 rounded-lg border border-[#24466f] bg-[#081b3d] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
+                          aria-label="Optional Telegram forum topic ID"
+                        />
                         <button
                           type="submit"
                           disabled={isSavingTelegramDestination || telegramDestinations.length >= 100}
@@ -2329,21 +2384,28 @@ export const Admin: React.FC = () => {
                       </form>
                       {telegramDestinations.length > 0 ? (
                         <div className="max-h-40 space-y-1 overflow-y-auto">
-                          {telegramDestinations.map((chatId) => (
-                            <div key={chatId} className="flex items-center justify-between gap-2 rounded-md bg-[#081b3d] px-3 py-2">
-                              <span className="break-all text-xs text-[#d6e2f5]">{chatId}</span>
-                              <button
-                                type="button"
-                                disabled={isSavingTelegramDestination}
-                                onClick={() => void removeTelegramDestination(chatId)}
-                                className="shrink-0 rounded p-1.5 text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
-                                aria-label={`Remove saved destination ${chatId}`}
-                                title="Remove from reusable list"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                          {telegramDestinations.map((destination) => {
+                            const destinationKey = getTelegramDestinationKey(destination);
+                            const isInUse = persistedTelegramDestinationKeys.includes(destinationKey)
+                              || telegramAnnouncements.some((announcement) => announcement.destinations.some(
+                                (item) => getTelegramDestinationKey(item) === destinationKey,
+                              ));
+                            return (
+                              <div key={destinationKey} className="flex items-center justify-between gap-2 rounded-md bg-[#081b3d] px-3 py-2">
+                                <span className="break-all text-xs text-[#d6e2f5]">{getTelegramDestinationLabel(destination)}</span>
+                                <button
+                                  type="button"
+                                  disabled={isSavingTelegramDestination || isInUse}
+                                  onClick={() => void removeTelegramDestination(destination)}
+                                  className="shrink-0 rounded p-1.5 text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                                  aria-label={`Remove saved destination ${getTelegramDestinationLabel(destination)}`}
+                                  title={isInUse ? 'Unselect from all announcements and save before removing' : 'Remove from reusable list'}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <p className="text-[10px] text-[#8f9fba]">No saved destinations yet.</p>
@@ -2384,7 +2446,7 @@ export const Admin: React.FC = () => {
                                   {item.text.split('\n').find((line) => line.trim()) || `Announcement ${index + 1}`}
                                 </span>
                                 <span className="mt-1 block text-[10px] text-[#8f9fba]">
-                                  {item.enabled ? 'Automatic posting on' : 'Paused'} · {item.chatIds.length} destination{item.chatIds.length === 1 ? '' : 's'}
+                                  {item.enabled ? 'Automatic posting on' : 'Paused'} · {item.destinations.length} destination{item.destinations.length === 1 ? '' : 's'}
                                 </span>
                               </button>
                               <button
@@ -2418,41 +2480,42 @@ export const Admin: React.FC = () => {
                     </label>
 
                     <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-[#d6cfcb]" htmlFor="telegram-chat-ids">Telegram group/channel chat IDs</label>
-                      <textarea
-                        id="telegram-chat-ids"
-                        required
-                        rows={3}
-                        value={activeTelegramAnnouncement.chatIds.join('\n')}
-                        onChange={(event) => updateTelegramAnnouncement(activeTelegramAnnouncement.id, {
-                          chatIds: event.target.value.split(/[\n,]+/).map((chatId) => chatId.trim()).filter(Boolean),
-                        })}
-                        placeholder={'-1001234567890\n@yourchannel'}
-                        className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
-                      />
-                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">Enter one chat ID per line (up to 20). Add the bot to every group/channel and grant permission to post.</p>
-                      {telegramDestinations.length > 0 && (
+                      <p className="mb-1.5 block text-xs font-semibold text-[#d6cfcb]">Group/channel and topic destinations</p>
+                      {telegramDestinations.length > 0 ? (
                         <fieldset className="mt-3 max-h-48 space-y-2 overflow-y-auto rounded-lg border border-[#24466f] bg-[#06132e] p-3">
-                          <legend className="px-1 text-[10px] font-semibold text-cyan-200">Reuse saved destinations</legend>
-                          {telegramDestinations.map((chatId) => (
-                            <label key={chatId} className="flex items-center gap-2 text-xs text-[#d6e2f5]">
-                              <input
-                                type="checkbox"
-                                checked={activeTelegramAnnouncement.chatIds.includes(chatId)}
-                                disabled={!activeTelegramAnnouncement.chatIds.includes(chatId) && activeTelegramAnnouncement.chatIds.length >= 20}
-                                onChange={(event) => {
-                                  const nextChatIds = event.target.checked
-                                    ? [...activeTelegramAnnouncement.chatIds, chatId]
-                                    : activeTelegramAnnouncement.chatIds.filter((item) => item !== chatId);
-                                  updateTelegramAnnouncement(activeTelegramAnnouncement.id, { chatIds: nextChatIds });
-                                }}
-                                className="h-3.5 w-3.5 accent-cyan-400"
-                              />
-                              <span className="break-all">{chatId}</span>
-                            </label>
-                          ))}
+                          <legend className="px-1 text-[10px] font-semibold text-cyan-200">Select up to 20 saved destinations</legend>
+                          {telegramDestinations.map((destination) => {
+                            const destinationKey = getTelegramDestinationKey(destination);
+                            const isSelected = activeTelegramAnnouncement.destinations.some(
+                              (item) => getTelegramDestinationKey(item) === destinationKey,
+                            );
+                            return (
+                              <label key={destinationKey} className="flex items-center gap-2 text-xs text-[#d6e2f5]">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  disabled={!isSelected && activeTelegramAnnouncement.destinations.length >= 20}
+                                  onChange={(event) => {
+                                    const nextDestinations = event.target.checked
+                                      ? [...activeTelegramAnnouncement.destinations, destination]
+                                      : activeTelegramAnnouncement.destinations.filter(
+                                        (item) => getTelegramDestinationKey(item) !== destinationKey,
+                                      );
+                                    updateTelegramAnnouncement(activeTelegramAnnouncement.id, { destinations: nextDestinations });
+                                  }}
+                                  className="h-3.5 w-3.5 accent-cyan-400"
+                                />
+                                <span className="break-all">{getTelegramDestinationLabel(destination)}</span>
+                              </label>
+                            );
+                          })}
                         </fieldset>
+                      ) : (
+                        <p className="rounded-lg border border-dashed border-[#24466f] px-3 py-4 text-xs text-[#8f9fba]">
+                          Save a group/channel destination above before assigning it here.
+                        </p>
                       )}
+                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">For forum topics, save the topic ID alongside its group chat ID. Leave topic ID blank for channels or the group’s default topic. Add the bot to every destination and grant it permission to post.</p>
                     </div>
 
                     <div>

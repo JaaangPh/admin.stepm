@@ -1,7 +1,12 @@
+export interface TelegramAnnouncementDestination {
+  chatId: string;
+  topicId: string;
+}
+
 export interface TelegramAnnouncementSettings {
   id: string;
   enabled: boolean;
-  chatIds: string[];
+  destinations: TelegramAnnouncementDestination[];
   text: string;
   imageUrl: string;
   intervalMinutes: number;
@@ -14,7 +19,7 @@ export interface TelegramAnnouncementSettings {
 export const DEFAULT_TELEGRAM_ANNOUNCEMENT: TelegramAnnouncementSettings = {
   id: 'default',
   enabled: false,
-  chatIds: [],
+  destinations: [],
   text: [
     '🚀 NEW FEATURE ALERT! 💙',
     '',
