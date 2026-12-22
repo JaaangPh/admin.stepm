@@ -21,6 +21,7 @@ import {
   Megaphone,
   OctagonAlert,
   Percent,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -417,13 +418,51 @@ export const Admin: React.FC = () => {
   const [announcementImageError, setAnnouncementImageError] = useState('');
   const [isProcessingAnnouncementImage, setIsProcessingAnnouncementImage] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
-  const [telegramAnnouncement, setTelegramAnnouncement] = useState<TelegramAnnouncementSettings>(DEFAULT_TELEGRAM_ANNOUNCEMENT);
+  const [telegramAnnouncements, setTelegramAnnouncements] = useState<TelegramAnnouncementSettings[]>([]);
+  const [activeTelegramAnnouncementId, setActiveTelegramAnnouncementId] = useState('');
   const [isLoadingTelegramAnnouncement, setIsLoadingTelegramAnnouncement] = useState(false);
   const [isSavingTelegramAnnouncement, setIsSavingTelegramAnnouncement] = useState(false);
   const [isSendingTelegramAnnouncement, setIsSendingTelegramAnnouncement] = useState(false);
   const [isTelegramBotConfigured, setIsTelegramBotConfigured] = useState(false);
   const [telegramAnnouncementImageError, setTelegramAnnouncementImageError] = useState('');
   const telegramAnnouncementImageInputRef = useRef<HTMLInputElement>(null);
+  const activeTelegramAnnouncement = telegramAnnouncements.find(
+    (item) => item.id === activeTelegramAnnouncementId,
+  );
+
+  const updateTelegramAnnouncement = (
+    id: string,
+    updates: Partial<TelegramAnnouncementSettings>,
+  ) => {
+    setTelegramAnnouncements((current) => current.map(
+      (item) => item.id === id ? { ...item, ...updates } : item,
+    ));
+  };
+
+  const addTelegramAnnouncement = () => {
+    const announcement: TelegramAnnouncementSettings = {
+      ...DEFAULT_TELEGRAM_ANNOUNCEMENT,
+      id: crypto.randomUUID(),
+      chatIds: [],
+      updatedAt: 0,
+      nextRunAt: null,
+      lastSentAt: null,
+      lastError: '',
+    };
+    setTelegramAnnouncements((current) => [...current, announcement]);
+    setActiveTelegramAnnouncementId(announcement.id);
+    setTelegramAnnouncementImageError('');
+  };
+
+  const removeTelegramAnnouncement = (id: string) => {
+    if (!window.confirm('Remove this Telegram announcement? Save the settings to apply the change.')) return;
+    const remaining = telegramAnnouncements.filter((item) => item.id !== id);
+    setTelegramAnnouncements(remaining);
+    if (activeTelegramAnnouncementId === id) {
+      setActiveTelegramAnnouncementId(remaining[0]?.id ?? '');
+    }
+    setTelegramAnnouncementImageError('');
+  };
 
   const processImageFile = async (file: File) => {
     setAnnouncementImageError('');
@@ -544,7 +583,9 @@ export const Admin: React.FC = () => {
         setTelegramAnnouncementImageError('The selected file is not a supported PNG or JPEG image.');
         return;
       }
-      setTelegramAnnouncement((current) => ({ ...current, imageUrl: dataUrl }));
+      if (activeTelegramAnnouncementId) {
+        updateTelegramAnnouncement(activeTelegramAnnouncementId, { imageUrl: dataUrl });
+      }
     } catch (imageError: unknown) {
       setTelegramAnnouncementImageError(imageError instanceof Error ? imageError.message : 'Could not load the selected image.');
     }
@@ -731,12 +772,13 @@ export const Admin: React.FC = () => {
     let isCurrent = true;
     setIsLoadingTelegramAnnouncement(true);
     adminRequest<{
-      telegramAnnouncement: TelegramAnnouncementSettings;
+      telegramAnnouncements: TelegramAnnouncementSettings[];
       botConfigured: boolean;
     }>('/api/admin/telegram-announcement', { method: 'GET' }, sessionToken)
       .then((result) => {
         if (!isCurrent) return;
-        setTelegramAnnouncement(result.telegramAnnouncement);
+        setTelegramAnnouncements(result.telegramAnnouncements);
+        setActiveTelegramAnnouncementId(result.telegramAnnouncements[0]?.id ?? '');
         setIsTelegramBotConfigured(result.botConfigured);
       })
       .catch((loadError: unknown) => {
@@ -1217,26 +1259,33 @@ export const Admin: React.FC = () => {
     }
   };
 
-  const saveTelegramAnnouncement = async (event: FormEvent) => {
-    event.preventDefault();
+  const persistTelegramAnnouncementSettings = async () => {
+    const result = await adminRequest<{
+      telegramAnnouncements: TelegramAnnouncementSettings[];
+      message: string;
+    }>('/api/admin/telegram-announcement', {
+      method: 'PUT',
+      body: JSON.stringify({
+        announcements: telegramAnnouncements.map((item) => ({
+          id: item.id,
+          enabled: item.enabled,
+          chatIds: item.chatIds,
+          text: item.text,
+          imageUrl: item.imageUrl,
+          intervalMinutes: item.intervalMinutes,
+        })),
+      }),
+    }, sessionToken);
+    setTelegramAnnouncements(result.telegramAnnouncements);
+    return result;
+  };
+
+  const saveTelegramAnnouncementList = async () => {
     setError('');
     setNotice('');
     setIsSavingTelegramAnnouncement(true);
     try {
-      const result = await adminRequest<{
-        telegramAnnouncement: TelegramAnnouncementSettings;
-        message: string;
-      }>('/api/admin/telegram-announcement', {
-        method: 'PUT',
-        body: JSON.stringify({
-          enabled: telegramAnnouncement.enabled,
-          chatId: telegramAnnouncement.chatId,
-          text: telegramAnnouncement.text,
-          imageUrl: telegramAnnouncement.imageUrl,
-          intervalMinutes: telegramAnnouncement.intervalMinutes,
-        }),
-      }, sessionToken);
-      setTelegramAnnouncement(result.telegramAnnouncement);
+      const result = await persistTelegramAnnouncementSettings();
       setNotice(result.message);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Could not save Telegram announcement settings.');
@@ -1245,28 +1294,21 @@ export const Admin: React.FC = () => {
     }
   };
 
+  const saveTelegramAnnouncement = async (event: FormEvent) => {
+    event.preventDefault();
+    await saveTelegramAnnouncementList();
+  };
+
   const sendTelegramAnnouncementNow = async () => {
+    if (!activeTelegramAnnouncement) return;
     setError('');
     setNotice('');
     setIsSendingTelegramAnnouncement(true);
     try {
-      const saved = await adminRequest<{
-        telegramAnnouncement: TelegramAnnouncementSettings;
-        message: string;
-      }>('/api/admin/telegram-announcement', {
-        method: 'PUT',
-        body: JSON.stringify({
-          enabled: telegramAnnouncement.enabled,
-          chatId: telegramAnnouncement.chatId,
-          text: telegramAnnouncement.text,
-          imageUrl: telegramAnnouncement.imageUrl,
-          intervalMinutes: telegramAnnouncement.intervalMinutes,
-        }),
-      }, sessionToken);
-      setTelegramAnnouncement(saved.telegramAnnouncement);
+      await persistTelegramAnnouncementSettings();
       const result = await adminRequest<{ message: string }>(
         '/api/admin/telegram-announcement/send-now',
-        { method: 'POST' },
+        { method: 'POST', body: JSON.stringify({ id: activeTelegramAnnouncement.id }) },
         sessionToken,
       );
       setNotice(result.message);
@@ -2189,6 +2231,60 @@ export const Admin: React.FC = () => {
                     Loading Telegram settings…
                   </p>
                 ) : (
+                  <div className="space-y-5">
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-white">Your announcements</h3>
+                          <p className="mt-1 text-[11px] text-[#8f9fba]">Manage up to 10 announcements, each with its own message, destinations, and schedule.</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={telegramAnnouncements.length >= 10}
+                          onClick={addTelegramAnnouncement}
+                          className="flex items-center gap-1.5 rounded-lg bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+                        >
+                          <Plus className="h-4 w-4" /> Add announcement
+                        </button>
+                      </div>
+                      {telegramAnnouncements.length > 0 && (
+                        <div className="space-y-2">
+                          {telegramAnnouncements.map((item, index) => (
+                            <div
+                              key={item.id}
+                              className={`flex items-center gap-2 rounded-lg border p-2 ${item.id === activeTelegramAnnouncementId ? 'border-cyan-400/60 bg-cyan-500/10' : 'border-[#24466f] bg-[#06132e]'}`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTelegramAnnouncementId(item.id);
+                                  setTelegramAnnouncementImageError('');
+                                }}
+                                className="min-w-0 flex-1 px-2 py-1 text-left"
+                              >
+                                <span className="block truncate text-xs font-semibold text-white">
+                                  {item.text.split('\n').find((line) => line.trim()) || `Announcement ${index + 1}`}
+                                </span>
+                                <span className="mt-1 block text-[10px] text-[#8f9fba]">
+                                  {item.enabled ? 'Automatic posting on' : 'Paused'} · {item.chatIds.length} destination{item.chatIds.length === 1 ? '' : 's'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeTelegramAnnouncement(item.id)}
+                                className="rounded-md p-2 text-rose-300 hover:bg-rose-500/10"
+                                aria-label={`Remove announcement ${index + 1}`}
+                                title="Remove announcement"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {activeTelegramAnnouncement ? (
                   <form onSubmit={saveTelegramAnnouncement} className="space-y-5">
                     <label className="flex items-center justify-between gap-4 rounded-lg border border-[#24466f] bg-[#06132e] px-4 py-3">
                       <span>
@@ -2197,36 +2293,38 @@ export const Admin: React.FC = () => {
                       </span>
                       <input
                         type="checkbox"
-                        checked={telegramAnnouncement.enabled}
-                        onChange={(event) => setTelegramAnnouncement((current) => ({ ...current, enabled: event.target.checked }))}
+                        checked={activeTelegramAnnouncement.enabled}
+                        onChange={(event) => updateTelegramAnnouncement(activeTelegramAnnouncement.id, { enabled: event.target.checked })}
                         className="h-4 w-4 accent-cyan-400"
                       />
                     </label>
 
                     <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-[#d6cfcb]" htmlFor="telegram-chat-id">Telegram group/channel chat ID</label>
-                      <input
-                        id="telegram-chat-id"
+                      <label className="mb-1.5 block text-xs font-semibold text-[#d6cfcb]" htmlFor="telegram-chat-ids">Telegram group/channel chat IDs</label>
+                      <textarea
+                        id="telegram-chat-ids"
                         required
-                        maxLength={64}
-                        value={telegramAnnouncement.chatId}
-                        onChange={(event) => setTelegramAnnouncement((current) => ({ ...current, chatId: event.target.value }))}
-                        placeholder="-1001234567890 or @yourchannel"
+                        rows={3}
+                        value={activeTelegramAnnouncement.chatIds.join('\n')}
+                        onChange={(event) => updateTelegramAnnouncement(activeTelegramAnnouncement.id, {
+                          chatIds: event.target.value.split(/[\n,]+/).map((chatId) => chatId.trim()).filter(Boolean),
+                        })}
+                        placeholder={'-1001234567890\n@yourchannel'}
                         className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
                       />
-                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">Add the bot to the group/channel and give it permission to send messages and photos.</p>
+                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">Enter one chat ID per line (up to 20). Add the bot to every group/channel and grant permission to post.</p>
                     </div>
 
                     <div>
                       <label className="mb-1.5 block text-xs font-semibold text-[#d6cfcb]" htmlFor="telegram-interval">Posting interval</label>
                       <select
                         id="telegram-interval"
-                        value={telegramAnnouncement.intervalMinutes}
+                        value={activeTelegramAnnouncement.intervalMinutes}
                         onChange={(event) => {
                           const option = TELEGRAM_ANNOUNCEMENT_INTERVAL_OPTIONS.find(
                             ({ minutes }) => String(minutes) === event.target.value,
                           );
-                          if (option) setTelegramAnnouncement((current) => ({ ...current, intervalMinutes: option.minutes }));
+                          if (option) updateTelegramAnnouncement(activeTelegramAnnouncement.id, { intervalMinutes: option.minutes });
                         }}
                         className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300"
                       >
@@ -2243,11 +2341,11 @@ export const Admin: React.FC = () => {
                         required
                         maxLength={1024}
                         rows={8}
-                        value={telegramAnnouncement.text}
-                        onChange={(event) => setTelegramAnnouncement((current) => ({ ...current, text: event.target.value }))}
+                        value={activeTelegramAnnouncement.text}
+                        onChange={(event) => updateTelegramAnnouncement(activeTelegramAnnouncement.id, { text: event.target.value })}
                         className="w-full resize-y rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-sm leading-6 text-white outline-none focus:border-cyan-300"
                       />
-                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">{telegramAnnouncement.text.length}/1,024 characters. Text is sent as plain text; line breaks and emoji are supported.</p>
+                      <p className="mt-1.5 text-[10px] text-[#8f9fba]">{activeTelegramAnnouncement.text.length}/1,024 characters. Text is sent as plain text; line breaks and emoji are supported.</p>
                     </div>
 
                     <div className="space-y-2">
@@ -2280,18 +2378,18 @@ export const Admin: React.FC = () => {
                       <input
                         id="telegram-announcement-image-url"
                         type="url"
-                        value={telegramAnnouncement.imageUrl.startsWith('data:') ? '' : telegramAnnouncement.imageUrl}
+                        value={activeTelegramAnnouncement.imageUrl.startsWith('data:') ? '' : activeTelegramAnnouncement.imageUrl}
                         onChange={(event) => {
                           setTelegramAnnouncementImageError('');
-                          setTelegramAnnouncement((current) => ({ ...current, imageUrl: event.target.value }));
+                          updateTelegramAnnouncement(activeTelegramAnnouncement.id, { imageUrl: event.target.value });
                         }}
-                        placeholder={telegramAnnouncement.imageUrl.startsWith('data:') ? 'Custom image uploaded' : 'https://example.com/announcement.jpg'}
+                        placeholder={activeTelegramAnnouncement.imageUrl.startsWith('data:') ? 'Custom image uploaded' : 'https://example.com/announcement.jpg'}
                         className="w-full rounded-lg border border-[#24466f] bg-[#06132e] px-3 py-2.5 text-xs text-white outline-none focus:border-cyan-300"
                       />
                       {telegramAnnouncementImageError && (
                         <p role="alert" className="text-xs text-rose-300">{telegramAnnouncementImageError}</p>
                       )}
-                      {telegramAnnouncement.imageUrl && (
+                      {activeTelegramAnnouncement.imageUrl && (
                         <div className="overflow-hidden rounded-lg border border-[#24466f] bg-[#050e24] p-3">
                           <div className="mb-2 flex items-center justify-between">
                             <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
@@ -2300,7 +2398,7 @@ export const Admin: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                setTelegramAnnouncement((current) => ({ ...current, imageUrl: '' }));
+                                updateTelegramAnnouncement(activeTelegramAnnouncement.id, { imageUrl: '' });
                                 setTelegramAnnouncementImageError('');
                               }}
                               className="flex items-center gap-1 rounded bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
@@ -2310,7 +2408,7 @@ export const Admin: React.FC = () => {
                           </div>
                           <div className="flex max-h-64 justify-center overflow-hidden rounded bg-[#020714] p-2">
                             <img
-                              src={telegramAnnouncement.imageUrl}
+                              src={activeTelegramAnnouncement.imageUrl}
                               alt="Telegram announcement preview"
                               className="max-h-60 max-w-full object-contain"
                               onError={() => setTelegramAnnouncementImageError('Unable to load this image. Use a valid PNG or JPEG URL.')}
@@ -2322,15 +2420,15 @@ export const Admin: React.FC = () => {
 
                     <div className="rounded-lg border border-[#24466f] bg-[#06132e] px-4 py-3 text-[11px] leading-5 text-[#aebbd0]">
                       <p>
-                        {telegramAnnouncement.enabled
-                          ? `Automatic posting is enabled. Next scheduled post: ${telegramAnnouncement.nextRunAt ? new Date(telegramAnnouncement.nextRunAt).toLocaleString() : 'after saving these settings'}.`
+                        {activeTelegramAnnouncement.enabled
+                          ? `Automatic posting is enabled. Next scheduled post: ${activeTelegramAnnouncement.nextRunAt ? new Date(activeTelegramAnnouncement.nextRunAt).toLocaleString() : 'after saving these settings'}.`
                           : 'Automatic posting is paused.'}
                       </p>
                       <p className="mt-1">
-                        Last sent: {telegramAnnouncement.lastSentAt ? new Date(telegramAnnouncement.lastSentAt).toLocaleString() : 'Never'}
+                        Last sent: {activeTelegramAnnouncement.lastSentAt ? new Date(activeTelegramAnnouncement.lastSentAt).toLocaleString() : 'Never'}
                       </p>
-                      {telegramAnnouncement.lastError && (
-                        <p className="mt-2 text-rose-300">Last delivery error: {telegramAnnouncement.lastError}</p>
+                      {activeTelegramAnnouncement.lastError && (
+                        <p className="mt-2 text-rose-300">Last delivery error: {activeTelegramAnnouncement.lastError}</p>
                       )}
                     </div>
 
@@ -2341,11 +2439,11 @@ export const Admin: React.FC = () => {
                         className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#e94f08] px-4 py-3 text-sm font-bold text-white hover:bg-[#ff6418] disabled:opacity-50"
                       >
                         {isSavingTelegramAnnouncement && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                        Save Telegram settings
+                        Save all announcements
                       </button>
                       <button
                         type="button"
-                        disabled={!isTelegramBotConfigured || isSendingTelegramAnnouncement || isSavingTelegramAnnouncement}
+                        disabled={!isTelegramBotConfigured || isSendingTelegramAnnouncement || isSavingTelegramAnnouncement || !activeTelegramAnnouncement}
                         onClick={() => void sendTelegramAnnouncementNow()}
                         className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-500/10 px-4 py-3 text-sm font-bold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
                       >
@@ -2353,8 +2451,25 @@ export const Admin: React.FC = () => {
                         Save &amp; send now
                       </button>
                     </div>
-                    <p className="text-[10px] leading-5 text-[#8f9fba]">“Save &amp; send now” sends the current text and image to the selected group immediately. Automatic posting remains scheduled at the selected interval.</p>
+                    <p className="text-[10px] leading-5 text-[#8f9fba]">“Save &amp; send now” sends the selected announcement to all its destinations immediately. Automatic posting remains scheduled at its selected interval.</p>
                   </form>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="rounded-lg border border-dashed border-[#24466f] px-4 py-8 text-center text-xs text-[#8f9fba]">
+                          Add an announcement to configure its message, destinations, and schedule.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={isSavingTelegramAnnouncement || isSendingTelegramAnnouncement}
+                          onClick={() => void saveTelegramAnnouncementList()}
+                          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#e94f08] px-4 py-3 text-sm font-bold text-white hover:bg-[#ff6418] disabled:opacity-50"
+                        >
+                          {isSavingTelegramAnnouncement && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                          Save all announcements
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </section>
